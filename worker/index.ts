@@ -1,4 +1,5 @@
 import handler from "vinext/server/fetch-handler";
+import { withEnv } from 'cloudflare:workers';
 import { runWithConnectorBinding } from "../lib/connector-context";
 import type { ConnectorBinding } from "../lib/connector-contract.mjs";
 import { discordAuthRoute, privateHeaders } from "../lib/discord-auth";
@@ -7,6 +8,7 @@ import { raffleRoute } from "../lib/raffle-route";
 import { profileProgressRoute } from "../lib/profile-progress-route";
 import { clanMemberRoute } from "../lib/clan-member-route";
 import { siteAccessRoute } from "../lib/site-access";
+import { canonicalDomainRoute, CANONICAL_ORIGIN, FALLBACK_ORIGIN } from "../lib/canonical-domain";
 import { notificationRoute } from "../lib/notification-route";
 import { clanDiscordRoute } from '../lib/clan-discord-route';
 import { pkRoute } from '../lib/pk-route';
@@ -81,7 +83,7 @@ const application = {
   },
 };
 
-const worker = {
+const gatedApplication = {
   async fetch(request: Request, env: Cloudflare.Env, ctx: ExecutionContext<{ CONNECTORS?: ConnectorBinding }>) {
     const access = await siteAccessRoute(request, env);
     if (access) return access;
@@ -95,4 +97,18 @@ const worker = {
   },
 };
 
-export default worker;
+export default {
+  async fetch(request: Request, env: Cloudflare.Env, ctx: ExecutionContext<{ CONNECTORS?: ConnectorBinding }>) {
+    const redirect = canonicalDomainRoute(request, env);
+    if (redirect) return redirect;
+    const url = new URL(request.url);
+    // Both callback hosts are registered with Discord. Keep existing sessions
+    // working during DNS propagation. API handlers receive env directly, while
+    // server-rendered member pages import it from cloudflare:workers.
+    if (env.APP_ORIGIN === CANONICAL_ORIGIN && url.origin === FALLBACK_ORIGIN && url.pathname !== '/api/discord/interactions') {
+      const fallback = { ...env, APP_ORIGIN: FALLBACK_ORIGIN };
+      return withEnv(fallback, () => gatedApplication.fetch(request, fallback, ctx)) as Promise<Response>;
+    }
+    return gatedApplication.fetch(request, env, ctx);
+  },
+};

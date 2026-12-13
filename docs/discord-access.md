@@ -48,8 +48,14 @@ Andere Discord-rollen of de Administrator-permissie geven op zichzelf geen toega
    is aangemaakt met ID `1569436253043167305`. Gebruik Guild Install met `bot` en
    `applications.commands`; bot permissions: **0**. Geen Administrator, Message
    Content of andere privileged intents nodig.
-2. Voeg bij OAuth2 exact deze redirect toe:
-   `https://hijgendhert.xryicon.workers.dev/api/auth/discord/callback`.
+2. Bewaar bij OAuth2 beide terugkeeradressen:
+   - `https://hijgend-hert.nl/api/auth/discord/callback`
+   - `https://hijgendhert.xryicon.workers.dev/api/auth/discord/callback`
+
+   De website stuurt bezoekers van www door naar het hoofddomein. Het oude
+   Cloudflare-adres blijft bereikbaar met eigen sessies. In Cloudflare staan
+   `hijgend-hert.nl/*` en `www.hijgend-hert.nl/*` als routes op Worker
+   `hijgendhert`. Beide adressen gebruiken de Cloudflare-proxy.
 3. De openbare waarden uit `.env.example` staan in `vite.config.ts`. Configureer
    bij Cloudflare Worker `hijgendhert` → Settings → Variables and Secrets alleen
    `DISCORD_CLIENT_SECRET` en `DISCORD_SESSION_SECRET` als **Secret**.

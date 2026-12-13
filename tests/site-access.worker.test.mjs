@@ -138,6 +138,27 @@ function signedCookie(payload, secret = env.DISCORD_SESSION_SECRET, appOrigin = 
 }
 const payload = () => { const now = Date.now(); return { v: 1, iat: now, exp: now + 604800000, nonce: randomBytes(16).toString('base64url') }; };
 
+test('both registered hosts keep OAuth and preview cookies isolated during the domain move', async () => {
+  const primary = 'https://hijgend-hert.nl';
+  const fallback = 'https://hijgendhert.xryicon.workers.dev';
+  const { mf, calls } = runtime({ bindings: { APP_ORIGIN: primary } });
+  try {
+    const signIn = (host, cookieHost) => mf.dispatchFetch(host + '/api/auth/discord', {
+      redirect: 'manual', headers: { Cookie: signedCookie(payload(), env.DISCORD_SESSION_SECRET, cookieHost), 'X-Forwarded-Host': 'example.org' },
+    });
+    await Promise.all([primary, fallback].map(async host => {
+      const response = await signIn(host, host);
+      assert.equal(location(response).origin, 'https://discord.com');
+      assert.equal(location(response).searchParams.get('redirect_uri'), host + '/api/auth/discord/callback');
+      assert.equal((await signIn(host, host === primary ? fallback : primary)).status, 503);
+    }));
+    assert.equal((await signIn('https://example.org', 'https://example.org')).status, 403);
+    const www = await mf.dispatchFetch('https://www.hijgend-hert.nl/events?view=agenda', { redirect: 'manual' });
+    assert.equal(www.headers.get('Location'), primary + '/events?view=agenda');
+    assert.deepEqual(calls, []);
+  } finally { await mf.dispose(); }
+});
+
 test('maintenance gates direct pages, APIs and application scripts before any downstream handler', async () => {
   const { mf, calls, assetCalls } = runtime();
   try {
